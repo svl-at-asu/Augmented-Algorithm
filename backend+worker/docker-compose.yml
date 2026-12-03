@@ -1,0 +1,121 @@
+services:
+  db:
+    image: postgres:16
+    container_name: augmented_algorithm_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: augmented_algorithm
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d augmented_algorithm"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  js-worker:
+    build:
+      context: ./worker/js
+      dockerfile: Dockerfile
+    container_name: algorithm_visualizer_js_worker
+    platform: linux/amd64
+    restart: unless-stopped
+    ports:
+      - "9000:8080"
+
+  python-worker:
+    build:
+      context: ./worker/python
+      dockerfile: Dockerfile
+    container_name: algorithm_visualizer_python_worker
+    platform: linux/amd64
+    restart: unless-stopped
+    ports:
+      - "9100:8080"
+    volumes:
+      - ./logs:/logs
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        /lambda-entrypoint.sh "$$@" 2>&1 | tee -a /logs/algorithm_visualizer_python_worker.log
+      - --
+    command: ["lambda_function.handler"]
+
+  minio:
+    image: minio/minio:latest
+    container_name: augmented_algorithm_minio
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: minio
+      MINIO_ROOT_PASSWORD: minio123
+    command: server /data --console-address ":9001"
+    ports:
+      - "9010:9000"
+      - "9011:9001"
+    volumes:
+      - minio_data:/data
+
+  minio-init:
+    image: minio/mc:latest
+    depends_on:
+      minio:
+        condition: service_started
+    environment:
+      MINIO_ROOT_USER: minio
+      MINIO_ROOT_PASSWORD: minio123
+      MINIO_BUCKET_NAME: augmented-algorithm-local
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        until mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"; do sleep 1; done
+        mc mb --ignore-existing local/"$$MINIO_BUCKET_NAME"
+        mc anonymous set download local/"$$MINIO_BUCKET_NAME"
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: augmented_algorithm_api
+    platform: linux/amd64
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      js-worker:
+        condition: service_started
+      python-worker:
+        condition: service_started
+      minio-init:
+        condition: service_completed_successfully
+    env_file:
+      - ./.env
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/augmented_algorithm
+      JAVASCRIPT_WORKER_ENDPOINT: http://js-worker:8080/2015-03-31/functions/function/invocations
+      PYTHON_WORKER_ENDPOINT: http://python-worker:8080/2015-03-31/functions/function/invocations
+      STORAGE_TYPE: s3
+      AWS_S3_ENDPOINT_URL: http://minio:9000
+      AWS_S3_PUBLIC_ENDPOINT: http://localhost:9010
+      AWS_S3_FORCE_PATH_STYLE: true
+      AWS_ACCESS_KEY_ID: minio
+      AWS_SECRET_ACCESS_KEY: minio123
+      AWS_S3_BUCKET_NAME: augmented-algorithm-local
+      GOOGLE_CLOUD_PROJECT: augmented-algorithm
+      GOOGLE_APPLICATION_CREDENTIALS: /app/secrets/google-application-credentials.json
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app
+      - ${GOOGLE_APPLICATION_CREDENTIALS_HOST:-./secrets/google-application-credentials.json}:/app/secrets/google-application-credentials.json:ro
+    working_dir: /app
+    command: ["sh", "/app/docker/app/start.sh"]
+
+volumes:
+  postgres_data:
+  minio_data:

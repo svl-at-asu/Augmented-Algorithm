@@ -1,0 +1,30 @@
+import { Renderer } from "@/components/visualizer/renderers";
+
+class Tracer {
+  constructor(key, getObject, title) {
+    this.key = key;
+    this.getObject = getObject;
+    this.title = title;
+    this.init();
+    this.reset();
+  }
+
+  getRendererClass() {
+    return Renderer;
+  }
+
+  init() {}
+
+  render() {
+    const RendererClass = this.getRendererClass();
+    return <RendererClass key={this.key} title={this.title} data={this.data} />;
+  }
+
+  set() {}
+
+  reset() {
+    this.set();
+  }
+}
+
+export default Tracer;

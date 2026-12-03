@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+
+# Google Cloud service account keys (any secrets/ directory, e.g. secrets/ and backend/secrets/)
+**/secrets/*.json
+**/secrets/*.json.*
+
+# env files
+.env
+.env.*
+!.env.example
+
+# logs
+logs/
+*.log
+
+# node (js worker)
+node_modules/

@@ -1,0 +1,5 @@
+# OS / editor (shared across frontend and backend+worker)
+.DS_Store
+.vscode/
+.idea/
+.claude/settings.local.json
